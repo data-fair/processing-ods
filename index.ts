@@ -102,7 +102,7 @@ const runAnalyse = async (context: ProcessingContext<ProcessingConfig>) => {
   const { url: portalUrl, includeFederated } = processingConfig
   // Authenticated ODS client when an API key is configured (no-op otherwise) — it drives the
   // listing below and the facet fetch used to pre-fill the mapping lists.
-  const odsAxios = createOdsAxios(axios, secrets?.apiKey)
+  const odsAxios = createOdsAxios(axios, secrets?.apiKey, portalUrl)
   if (secrets?.apiKey) await log.info('Authentification ODS par clé API activée (jeux de données privés inclus).')
 
   await log.step('Récupération de la liste des jeux de données ODS')
@@ -203,7 +203,7 @@ const runImport = async (context: ProcessingContext<ProcessingConfig>) => {
   // Authenticated ODS client when an API key is configured (no-op otherwise) — used for every
   // ODS call of the run (listing, CSV export, thumbnail, similarity). Data-Fair calls keep the
   // context axios.
-  const odsAxios = createOdsAxios(axios, secrets?.apiKey)
+  const odsAxios = createOdsAxios(axios, secrets?.apiKey, portalUrl)
   if (secrets?.apiKey) await log.info('Authentification ODS par clé API activée (jeux de données privés inclus).')
   // One-shot exposure actions: applied to every dataset during this run, then reset at the end.
   const exposure = { publicationSite, makePublic }

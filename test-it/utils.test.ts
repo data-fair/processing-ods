@@ -193,14 +193,14 @@ describe('withRetry429', () => {
 describe('createOdsAxios', () => {
   it('returns the original axios unchanged without an API key', () => {
     const axios = { get: async () => ({}) }
-    assert.equal(createOdsAxios(axios), axios)
-    assert.equal(createOdsAxios(axios, ''), axios)
+    assert.equal(createOdsAxios(axios, undefined, 'https://ods.example.com'), axios)
+    assert.equal(createOdsAxios(axios, '', 'https://ods.example.com'), axios)
   })
 
   it('injects the Apikey authorization header on ODS requests', async () => {
     let seenConfig: any = null
     const axios = { get: async (_url: string, config?: any) => { seenConfig = config; return { data: 'ok' } } }
-    const odsAxios = createOdsAxios(axios, 'my-key')
+    const odsAxios = createOdsAxios(axios, 'my-key', 'https://ods.example.com')
     await odsAxios.get('https://ods.example.com/api/explore/v2.1/catalog/datasets')
     assert.equal(seenConfig.headers.Authorization, 'Apikey my-key')
   })
@@ -208,17 +208,26 @@ describe('createOdsAxios', () => {
   it('preserves the rest of the request config (responseType, existing headers)', async () => {
     let seenConfig: any = null
     const axios = { get: async (_url: string, config?: any) => { seenConfig = config; return {} } }
-    const odsAxios = createOdsAxios(axios, 'my-key')
+    const odsAxios = createOdsAxios(axios, 'my-key', 'https://ods.example.com')
     await odsAxios.get('https://ods.example.com/exports/csv', { responseType: 'stream', headers: { Accept: 'text/csv' } })
     assert.equal(seenConfig.responseType, 'stream')
     assert.equal(seenConfig.headers.Accept, 'text/csv')
     assert.equal(seenConfig.headers.Authorization, 'Apikey my-key')
   })
 
+  it('does not send the API key to another origin than the portal', async () => {
+    const seen: any[] = []
+    const axios = { get: async (_url: string, config?: any) => { seen.push(config); return {} } }
+    const odsAxios = createOdsAxios(axios, 'my-key', 'https://ods.example.com')
+    await odsAxios.get('https://evil.example.com/attachment.pdf', { responseType: 'arraybuffer' })
+    await odsAxios.get('https://ods.example.com.evil.com/attachment.pdf')
+    assert.deepEqual(seen, [{ responseType: 'arraybuffer' }, {}])
+  })
+
   it('does not mutate the wrapped axios config when no config is given', async () => {
     let seenConfig: any = null
     const axios = { get: async (_url: string, config?: any) => { seenConfig = config; return {} } }
-    const odsAxios = createOdsAxios(axios, 'my-key')
+    const odsAxios = createOdsAxios(axios, 'my-key', 'https://ods.example.com')
     await odsAxios.get('https://ods.example.com/api/explore/v2.1/catalog/facets?facet=theme')
     assert.deepEqual(seenConfig, { headers: { Authorization: 'Apikey my-key' } })
   })
@@ -278,6 +287,14 @@ describe('syncAttachments', () => {
     const axios = { post: async () => { throw new Error('no upload expected') }, patch: async () => { throw new Error('no patch expected') } }
     const n = await syncAttachments(axios, odsAxios, 'ds1', [{ id: 'a', title: 'A.pdf', url: 'http://ods/a' }], [{ type: 'file', name: 'A.pdf', title: 'A.pdf' }], silentLog)
     assert.equal(n, 0)
+  })
+
+  it('skips attachments without an absolute http url', async () => {
+    const warnings: string[] = []
+    const axios = { post: async () => { throw new Error('no upload expected') }, patch: async () => { throw new Error('no patch expected') } }
+    const n = await syncAttachments(axios, odsAxios, 'ds1', [{ id: 'a', title: 'A.pdf', url: '/data-fair/api/v1/datasets/other/raw' }], [], { warning: async (m: string) => { warnings.push(m) } })
+    assert.equal(n, 0)
+    assert.equal(warnings.length, 1)
   })
 
   it('warns instead of failing when a download fails', async () => {

@@ -44,21 +44,34 @@ export const odsGet = (
   opts: Retry429Opts = {}
 ): Promise<any> => withRetry429(() => axios.get(url, config), opts)
 
+/** True when `url` has the origin of `portalUrl` (parsed, never a prefix test). */
+export const isSameOrigin = (url: string, portalUrl: string): boolean => {
+  try {
+    return new URL(url).origin === new URL(portalUrl).origin
+  } catch {
+    return false
+  }
+}
+
 /**
  * Return the axios instance to use for ODS calls. Without an API key the processing context's
  * axios is returned unchanged (anonymous calls, public datasets only). With a key, a thin wrapper
- * injects `Authorization: Apikey <key>` on every ODS GET so private/restricted datasets become
- * visible. The context axios is wrapped rather than replaced on purpose: it carries the worker's
- * http agents, redirect settings and retry setup, and its request interceptor only attaches the
- * Data-Fair credentials to Data-Fair URLs, so an absolute ODS URL never receives them.
+ * injects `Authorization: Apikey <key>` on the ODS GETs so private/restricted datasets become
+ * visible. The key is only sent to the origin of the configured portal: some URLs (attachments)
+ * come from the remote content and can point anywhere. The context axios is wrapped rather than
+ * replaced on purpose: it carries the worker's http agents, redirect settings and retry setup, and
+ * its request interceptor only attaches the Data-Fair credentials to Data-Fair URLs, so an absolute
+ * ODS URL never receives them.
  */
-export const createOdsAxios = (axios: any, apiKey?: string): any => {
+export const createOdsAxios = (axios: any, apiKey: string | undefined, portalUrl: string): any => {
   if (!apiKey) return axios
   return {
-    get: (url: string, config: any = {}) => axios.get(url, {
-      ...config,
-      headers: { ...config.headers, Authorization: `Apikey ${apiKey}` }
-    })
+    get: (url: string, config: any = {}) => isSameOrigin(url, portalUrl)
+      ? axios.get(url, {
+        ...config,
+        headers: { ...config.headers, Authorization: `Apikey ${apiKey}` }
+      })
+      : axios.get(url, config)
   }
 }
 
@@ -391,7 +404,8 @@ export const downloadCSV = async (descriptor: OdsDescriptor, context: Processing
   const url = descriptor.isFederated
     ? `${portalUrl}/api/explore/v2.1/shared/datasets/${descriptor.fullId}/exports/csv?compressed=true`
     : `${portalUrl}/api/explore/v2.1/catalog/datasets/${descriptor.cleanId}/exports/csv?compressed=true`
-  const destFile = path.join(tmpDir, `${descriptor.cleanId}.csv.gz`)
+  // the id comes from the remote portal, it must not leave the tmp directory
+  const destFile = path.join(tmpDir, path.basename(`${descriptor.cleanId}.csv.gz`))
   const writer = fs.createWriteStream(destFile)
 
   try {
@@ -485,6 +499,11 @@ export const syncAttachments = async (
   const added: DFAttachment[] = []
   for (const att of odsAttachments ?? []) {
     if (!att.url) continue
+    // a relative url would be sent to Data-Fair with the worker's credentials
+    if (!/^https?:\/\//i.test(att.url)) {
+      await log?.warning(`Pièce jointe ${att.url} non copiée : URL non supportée`)
+      continue
+    }
     const name = attachmentFileName(att)
     if (known.has(name)) continue
     // A missing attachment must not fail a dataset whose data was imported: warn and go on.
