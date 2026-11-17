@@ -1,6 +1,6 @@
 import type { ProcessingContext, PrepareFunction } from '@data-fair/lib-common-types/processings.js'
 import type { ODSImportProcessingConfig as ProcessingConfig } from '#types/processingConfig/index.ts'
-import { fetchOdsDatasets, fetchOdsFacetValues, fetchExistingDatasetsBySlug, applyExposure, getMetadata, downloadCSV, odsGet, dfRetry, stageLabelFor, normalizeDescriptor, resolveSlugs, createOdsAxios, syncAttachments } from './lib/utils.ts'
+import { fetchOdsDatasets, fetchOdsFacetValues, fetchExistingDatasetsBySlug, applyExposure, getMetadata, downloadCSV, odsGet, dfRetry, stageLabelFor, normalizeDescriptor, excludeDatasets, resolveSlugs, createOdsAxios, syncAttachments } from './lib/utils.ts'
 import { formatBytes } from '@data-fair/lib-utils/format/bytes.js'
 import { createReadStream, statSync } from 'fs'
 import { promisify } from 'util'
@@ -199,7 +199,7 @@ const runAnalyse = async (context: ProcessingContext<ProcessingConfig>) => {
 
 const runImport = async (context: ProcessingContext<ProcessingConfig>) => {
   const { processingConfig, axios, secrets, log, processingId, patchConfig } = context
-  const { url: portalUrl, themes: themesMapping, licenses: licensesMapping, relatedDatasetsThreshold, publicationSite, makePublic, includeFederated } = processingConfig
+  const { url: portalUrl, themes: themesMapping, licenses: licensesMapping, relatedDatasetsThreshold, publicationSite, makePublic, includeFederated, excludedDatasets } = processingConfig
   // Authenticated ODS client when an API key is configured (no-op otherwise) — used for every
   // ODS call of the run (listing, CSV export, thumbnail, similarity). Data-Fair calls keep the
   // context axios.
@@ -215,7 +215,15 @@ const runImport = async (context: ProcessingContext<ProcessingConfig>) => {
 
   // Normalize over the /catalog vs /shared shapes, then resolve the slug to push for each dataset
   // (clean id, namespaced by source domain only on a cross-origin collision).
-  const descriptors = odsDatasets.map(normalizeDescriptor)
+  // Excluded datasets are dropped before resolving slugs, so they take no part in slug collisions
+  // nor in related datasets. Their existing copies in Data-Fair, if any, are left untouched.
+  const { kept: descriptors, excluded, unmatched } = excludeDatasets(odsDatasets.map(normalizeDescriptor), excludedDatasets)
+  if (excluded.length > 0) {
+    await log.info(`${excluded.length} jeu(x) de données exclu(s) par la configuration`, excluded.map(d => d.fullId).join('\n'))
+  }
+  if (unmatched.length > 0) {
+    await log.warning(`${unmatched.length} identifiant(s) à exclure absent(s) du portail ODS : ${unmatched.join(', ')}`)
+  }
   const slugs = resolveSlugs(descriptors)
 
   // Index existing Data-Fair datasets by slug, so re-runs update them in place (by their

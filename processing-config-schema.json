@@ -141,6 +141,21 @@
           "x-i18n-description": {
             "fr": "Si activé, les jeux de données fédérés depuis des portails ODS partenaires sont listés (via le catalogue partagé) et importés également. Leur provenance pointe vers la page du jeu sur son portail d'origine."
           }
+        },
+        "excludedDatasets": {
+          "type": "array",
+          "title": "Datasets to exclude",
+          "x-i18n-title": { "fr": "Jeux de données à exclure" },
+          "description": "ODS identifiers (`dataset_id`, as in the dataset URL on the ODS portal) of the datasets this processing must not import, e.g. datasets replaced by a virtual dataset or by another processing, or already imported by another ODS processing. Use the full identifier (`id@domain`) to target a federated dataset alone. Already imported copies are left untouched: delete them in Data Fair if needed.",
+          "x-i18n-description": {
+            "fr": "Identifiants ODS (`dataset_id`, celui de l'URL du jeu sur le portail ODS) des jeux de données que ce traitement ne doit pas importer, par exemple des jeux remplacés par un jeu virtuel ou par un autre traitement, ou déjà importés par un autre traitement ODS. Un jeu fédéré peut être visé seul avec son identifiant complet (`id@domaine`). Les copies déjà importées ne sont pas modifiées : supprimez-les dans Data Fair au besoin."
+          },
+          "default": [],
+          "items": { "type": "string" },
+          "layout": {
+            "comp": "combobox",
+            "if": "parent.data.mode === 'import' && parent.data.haveList"
+          }
         }
       }
     },

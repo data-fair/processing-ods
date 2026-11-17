@@ -1,6 +1,6 @@
 import { it, describe } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeDescriptor, resolveSlugs, getMetadata, odsGet, withRetry429, stageLabelFor, createOdsAxios, attachmentFileName, syncAttachments } from '../lib/utils.ts'
+import { normalizeDescriptor, excludeDatasets, resolveSlugs, getMetadata, odsGet, withRetry429, stageLabelFor, createOdsAxios, attachmentFileName, syncAttachments } from '../lib/utils.ts'
 import type { OdsDataset } from '../lib/types.ts'
 
 describe('normalizeDescriptor', () => {
@@ -68,6 +68,44 @@ describe('resolveSlugs', () => {
     const slugs = resolveSlugs([federated('parc', 'oddc-datacorsica'), federated('parc', 'autre-domaine')])
     assert.equal(slugs.get('parc@oddc-datacorsica'), 'parc-oddc-datacorsica')
     assert.equal(slugs.get('parc@autre-domaine'), 'parc-autre-domaine')
+  })
+})
+
+describe('excludeDatasets', () => {
+  const local = (id: string) => normalizeDescriptor({ dataset_id: id, metas: { default: {} } } as OdsDataset)
+  const federated = (cleanId: string, domain: string) => normalizeDescriptor({
+    dataset_id: `${cleanId}@${domain}`,
+    metas: { default: { source_domain: domain, parent_domain: 'datacorsica', source_dataset: cleanId } }
+  } as unknown as OdsDataset)
+  const ids = (list: { fullId: string }[]) => list.map(d => d.fullId)
+
+  it('keeps everything when nothing is excluded', () => {
+    const all = [local('a'), local('b')]
+    for (const excludedIds of [undefined, [], ['', '  ']]) {
+      const { kept, excluded, unmatched } = excludeDatasets(all, excludedIds)
+      assert.deepEqual(ids(kept), ['a', 'b'])
+      assert.deepEqual(excluded, [])
+      assert.deepEqual(unmatched, [])
+    }
+  })
+
+  it('drops the listed datasets and trims the entries', () => {
+    const { kept, excluded } = excludeDatasets([local('gtfs-t2c'), local('budget'), local('sirene')], [' gtfs-t2c', 'sirene '])
+    assert.deepEqual(ids(kept), ['budget'])
+    assert.deepEqual(ids(excluded), ['gtfs-t2c', 'sirene'])
+  })
+
+  it('matches a federated dataset by its clean id or by its full id', () => {
+    const all = [local('budget'), federated('budget', 'oddc'), federated('parc', 'oddc')]
+    assert.deepEqual(ids(excludeDatasets(all, ['parc']).kept), ['budget', 'budget@oddc'])
+    assert.deepEqual(ids(excludeDatasets(all, ['budget']).kept), ['parc@oddc'])
+    assert.deepEqual(ids(excludeDatasets(all, ['budget@oddc']).kept), ['budget', 'parc@oddc'])
+  })
+
+  it('reports the entries that match no ODS dataset', () => {
+    const { kept, unmatched } = excludeDatasets([local('a')], ['a', 'typo'])
+    assert.deepEqual(ids(kept), [])
+    assert.deepEqual(unmatched, ['typo'])
   })
 })
 

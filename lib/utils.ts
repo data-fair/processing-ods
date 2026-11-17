@@ -111,6 +111,32 @@ export const normalizeDescriptor = (raw: OdsDataset): OdsDescriptor => {
 }
 
 /**
+ * Drop the datasets listed in the `excludedDatasets` config option.
+ *
+ * An entry matches a descriptor by its `fullId` (ODS dataset_id, `id@domain` in the shared catalog)
+ * or by its `cleanId`, so the plain id seen in the ODS URL is enough. A clean id shared by a local
+ * and a federated dataset excludes both; the full `id@domain` targets the federated one only.
+ * `unmatched` lists the entries that matched no ODS dataset (typo, dataset removed at the source).
+ */
+export const excludeDatasets = (descriptors: OdsDescriptor[], excludedIds: string[] = []) => {
+  const wanted = new Set(excludedIds.map(id => id.trim()).filter(Boolean))
+  if (wanted.size === 0) return { kept: descriptors, excluded: [] as OdsDescriptor[], unmatched: [] as string[] }
+  const matched = new Set<string>()
+  const kept: OdsDescriptor[] = []
+  const excluded: OdsDescriptor[] = []
+  for (const d of descriptors) {
+    const hits = [d.fullId, d.cleanId].filter(id => wanted.has(id))
+    if (hits.length === 0) {
+      kept.push(d)
+      continue
+    }
+    for (const id of hits) matched.add(id)
+    excluded.push(d)
+  }
+  return { kept, excluded, unmatched: [...wanted].filter(id => !matched.has(id)) }
+}
+
+/**
  * Resolve the Data-Fair slug to push for each descriptor, keyed by `fullId`.
  *
  * Slugs default to the clean id. When the same clean id is carried by datasets of different origins
